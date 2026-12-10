@@ -9,7 +9,8 @@
  *   - Optional runtime schema validation with zod (`schema`), which also
  *     gives the response body its TypeScript type
  *
- * Endpoint classes (UserApi, OrderApi, ...) use this client; tests should
+ * Endpoint classes (one per resource, e.g. src/api/endpoints/UserApi.ts)
+ * should wrap this client; tests should
  * normally talk to the endpoint classes, not to ApiClient directly.
  */
 import { expect, type APIRequestContext, type APIResponse } from '@playwright/test';
@@ -37,7 +38,7 @@ export interface RequestOptions {
   expectedStatus?: number | readonly number[];
   /** How many times to retry on 429/5xx. Defaults to the client's setting (3). */
   maxRetries?: number;
-  /** Set to false to skip the Authorization header (e.g. for the login call). */
+  /** Set to false to send the request WITHOUT auth headers (login, negative tests). */
   auth?: boolean;
 }
 
@@ -56,6 +57,21 @@ export interface ApiResponse<T> {
   method: HttpMethod;
   /** Number of attempts used, 1 = no retry was needed. */
   attempts: number;
+  /** Response time in ms of the final attempt (retries and backoff not included). */
+  durationMs: number;
+}
+
+/** Turns a token into the headers that carry it. */
+export type AuthHeaderBuilder = (token: string) => Record<string, string>;
+
+/** Default: `Authorization: <API_AUTH_SCHEME> <token>`, e.g. "Bearer abc". */
+export const bearerAuth: AuthHeaderBuilder = (token) => ({
+  Authorization: `${env.apiAuthScheme} ${token}`.trim(),
+});
+
+/** Token sent as a cookie: `Cookie: <name>=<token>` (e.g. Restful Booker). */
+export function cookieAuth(cookieName = 'token'): AuthHeaderBuilder {
+  return (token) => ({ Cookie: `${cookieName}=${token}` });
 }
 
 export interface ApiClientOptions {
@@ -63,6 +79,8 @@ export interface ApiClientOptions {
   baseUrl?: string;
   /** Pre-existing auth token, e.g. from the worker-scoped login fixture. */
   token?: string;
+  /** How the token is sent. Defaults to bearerAuth. */
+  authHeaders?: AuthHeaderBuilder;
   /** Default retry count for 429/5xx. */
   maxRetries?: number;
 }
@@ -77,6 +95,7 @@ const DEFAULT_MAX_RETRIES = 3;
 export class ApiClient {
   private readonly baseUrl: string;
   private readonly maxRetries: number;
+  private readonly authHeaders: AuthHeaderBuilder;
   private token: string | undefined;
 
   constructor(
@@ -85,6 +104,7 @@ export class ApiClient {
   ) {
     this.baseUrl = options.baseUrl ?? env.apiUrl;
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+    this.authHeaders = options.authHeaders ?? bearerAuth;
     this.token = options.token;
   }
 
@@ -98,7 +118,8 @@ export class ApiClient {
    * API_TOKEN_FIELD) so this works for most token-based APIs unchanged.
    */
   async login(credentials: Credentials): Promise<string> {
-    const response = await this.post(env.apiLoginPath, credentials, {
+    const body = { [env.apiLoginUserField]: credentials.email, password: credentials.password };
+    const response = await this.post(env.apiLoginPath, body, {
       auth: false,
       expectedStatus: [200, 201],
       schema: z.record(z.string(), z.unknown()),
@@ -180,16 +201,19 @@ export class ApiClient {
 
     let response: APIResponse;
     let attempt = 0;
+    let durationMs: number;
     // Attempt 0 is the original request; attempts 1..maxRetries are retries.
     for (;;) {
+      const startedAt = performance.now();
       response = await this.request.fetch(url, {
         method,
-        headers: this.buildHeaders(options),
+        headers: this.buildHeaders(options, body !== undefined),
         params: options.params,
         data: body,
         // We assert status ourselves so we can retry and give better errors.
         failOnStatusCode: false,
       });
+      durationMs = Math.round(performance.now() - startedAt);
       if (!isRetryableStatus(response.status()) || attempt >= maxRetries) break;
       await delay(backoffDelayMs(attempt, undefined, undefined, response.headers()['retry-after']));
       attempt += 1;
@@ -230,15 +254,15 @@ export class ApiClient {
       url,
       method,
       attempts: attempt + 1,
+      durationMs,
     };
   }
 
-  private buildHeaders(options: RequestOptions): Record<string, string> {
+  private buildHeaders(options: RequestOptions, hasBody: boolean): Record<string, string> {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (options.auth !== false && this.token) {
-      headers.Authorization = `${env.apiAuthScheme} ${this.token}`.trim();
-    }
-    return { ...headers, ...options.headers };
+    if (hasBody) headers['Content-Type'] = 'application/json';
+    const auth = options.auth !== false && this.token ? this.authHeaders(this.token) : {};
+    return { ...headers, ...auth, ...options.headers };
   }
 }
 

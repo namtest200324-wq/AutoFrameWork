@@ -31,10 +31,8 @@ jobs:
     env:
       CI: 'true'
       TEST_ENV: ${{ inputs.test_env || 'staging' }}
-      BASE_URL: ${{ vars.BASE_URL }}
-      API_URL: ${{ vars.API_URL }}
-      USER_EMAIL: ${{ secrets.USER_EMAIL }}
-      USER_PASSWORD: ${{ secrets.USER_PASSWORD }}
+      # Optional override; empty means the default https://www.saucedemo.com
+      SAUCE_DEMO_URL: ${{ vars.SAUCE_DEMO_URL }}
 
     steps:
       - name: Checkout
@@ -56,7 +54,7 @@ jobs:
         run: npm run typecheck
 
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
+        run: npx playwright install --with-deps chromium
 
       - name: Run Playwright tests
         # Input is passed through an env var (never inlined) to avoid script injection.

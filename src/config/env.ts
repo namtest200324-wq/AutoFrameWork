@@ -42,12 +42,14 @@ function readString(name: string, fallback: string): string {
   return value ? value : fallback;
 }
 
-function readNumber(name: string, fallback: number): number {
+function readNumber(name: string, fallback: number, { allowZero = false } = {}): number {
   const raw = process.env[name]?.trim();
   if (!raw) return fallback;
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new Error(`Environment variable ${name} must be a positive number, got "${raw}"`);
+  const valid = Number.isFinite(parsed) && (allowZero ? parsed >= 0 : parsed > 0);
+  if (!valid) {
+    const rule = allowZero ? 'zero or a positive number' : 'a positive number';
+    throw new Error(`Environment variable ${name} must be ${rule}, got "${raw}"`);
   }
   return parsed;
 }
@@ -68,15 +70,17 @@ export const env = {
   isCI: readBoolean('CI', false),
 
   // --- Application URLs ---
-  baseUrl: trimSlash(readString('BASE_URL', 'http://localhost:3000')),
+  baseUrl: trimSlash(readString('BASE_URL', 'https://www.saucedemo.com/')),
   apiUrl: trimSlash(readString('API_URL', 'http://localhost:3000/api')),
 
-  // --- Default account (used by authenticatedPage and API auth) ---
+  // --- Default account (used by apiContext for API auth) ---
   userEmail: readString('USER_EMAIL', ''),
   userPassword: readString('USER_PASSWORD', ''),
 
   // --- API auth contract ---
   apiLoginPath: readString('API_LOGIN_PATH', '/auth/login'),
+  /** Body field the login endpoint expects for the user, e.g. 'email' or 'username'. */
+  apiLoginUserField: readString('API_LOGIN_USER_FIELD', 'email'),
   apiTokenField: readString('API_TOKEN_FIELD', 'token'),
   apiAuthScheme: readString('API_AUTH_SCHEME', 'Bearer'),
 
@@ -86,9 +90,22 @@ export const env = {
 
   // --- Run behaviour ---
   headless: readBoolean('HEADLESS', true),
+  /** Delay in ms before every browser action, to watch tests run. 0 = off. */
+  slowMo: readNumber('SLOW_MO', 0, { allowZero: true }),
   expectTimeout: readNumber('EXPECT_TIMEOUT', 10_000),
   slowTimeout: readNumber('SLOW_TIMEOUT', 30_000),
   testEmailDomain: readString('TEST_EMAIL_DOMAIN', 'example.com'),
+
+  // --- SauceDemo (public demo app, own Playwright project) ---
+  sauceDemoUrl: trimSlash(readString('SAUCE_DEMO_URL', 'https://www.saucedemo.com')),
+
+  // --- Restful Booker (public demo API, own Playwright project) ---
+  restfulBookerUrl: trimSlash(
+    readString('RESTFUL_BOOKER_URL', 'https://restful-booker.herokuapp.com'),
+  ),
+  // Public demo credentials published by Restful Booker; override in .env if needed.
+  bookerUsername: readString('BOOKER_USERNAME', 'admin'),
+  bookerPassword: readString('BOOKER_PASSWORD', 'password123'),
 } as const;
 
 export type Env = typeof env;

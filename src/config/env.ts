@@ -68,15 +68,17 @@ export const env = {
   isCI: readBoolean('CI', false),
 
   // --- Application URLs ---
-  baseUrl: trimSlash(readString('BASE_URL', 'http://localhost:3000')),
+  baseUrl: trimSlash(readString('BASE_URL', 'https://www.saucedemo.com/')),
   apiUrl: trimSlash(readString('API_URL', 'http://localhost:3000/api')),
 
-  // --- Default account (used by authenticatedPage and API auth) ---
+  // --- Default account (used by apiContext for API auth) ---
   userEmail: readString('USER_EMAIL', ''),
   userPassword: readString('USER_PASSWORD', ''),
 
   // --- API auth contract ---
   apiLoginPath: readString('API_LOGIN_PATH', '/auth/login'),
+  /** Body field the login endpoint expects for the user, e.g. 'email' or 'username'. */
+  apiLoginUserField: readString('API_LOGIN_USER_FIELD', 'email'),
   apiTokenField: readString('API_TOKEN_FIELD', 'token'),
   apiAuthScheme: readString('API_AUTH_SCHEME', 'Bearer'),
 
@@ -89,6 +91,9 @@ export const env = {
   expectTimeout: readNumber('EXPECT_TIMEOUT', 10_000),
   slowTimeout: readNumber('SLOW_TIMEOUT', 30_000),
   testEmailDomain: readString('TEST_EMAIL_DOMAIN', 'example.com'),
+
+  // --- SauceDemo (public demo app, own Playwright project) ---
+  sauceDemoUrl: trimSlash(readString('SAUCE_DEMO_URL', 'https://www.saucedemo.com')),
 } as const;
 
 export type Env = typeof env;

@@ -98,3 +98,18 @@ export class CleanupStack {
     }
   }
 }
+
+/**
+ * Reads the first money amount in a text: "$29.99" -> 29.99,
+ * "Item total: $39.98" -> 39.98. Throws if there is no amount.
+ */
+export function parseMoney(text: string): number {
+  const match = /-?\d[\d,]*(?:\.\d+)?/.exec(text);
+  if (!match) throw new Error(`No money amount found in "${text}"`);
+  return Number(match[0].replace(/,/g, ''));
+}
+
+/** Rounds to cents, avoiding floating point noise (0.1 + 0.2). */
+export function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}

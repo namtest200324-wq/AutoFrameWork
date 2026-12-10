@@ -1,12 +1,14 @@
 /**
  * Playwright configuration. All values come from src/config/env.ts.
  *
- * Projects:
- *   api                        tests/api: no browser, runs once
- *   chromium, firefox, webkit  tests/ui: every UI test on every browser
+ * Projects (one per application under test):
+ *   saucedemo   tests/saucedemo: SauceDemo suite, Chromium 1280x720
  *
- * Run one project:   npx playwright test --project=chromium
+ * Run one project:   npx playwright test --project=saucedemo
  * Run by tag:        npx playwright test --grep @smoke
+ *
+ * To add another app: give it its own tests/<app> folder and a project
+ * below with its own baseURL (from env.ts) and browser settings.
  */
 import { defineConfig, devices } from '@playwright/test';
 import { env } from './src/config/env';
@@ -25,7 +27,7 @@ export default defineConfig({
   workers: env.isCI ? 2 : undefined,
 
   // Per-test timeout. Slow pages raise only their own assertion timeouts
-  // (see DashboardPage) instead of raising this for everyone.
+  // (pass env.slowTimeout to that one assertion) instead of raising this for everyone.
   timeout: 60_000,
   expect: {
     // Web-first assertions retry until this timeout: this is the UI "retry".
@@ -65,25 +67,16 @@ export default defineConfig({
 
   projects: [
     {
-      name: 'api',
-      testDir: './tests/api',
-      // API tests do not need a browser; the base URL is not used here.
-      use: { baseURL: env.apiUrl },
-    },
-    {
-      name: 'chromium',
-      testDir: './tests/ui',
-      use: { ...devices['Desktop Chrome'] },
-    },
-    {
-      name: 'firefox',
-      testDir: './tests/ui',
-      use: { ...devices['Desktop Firefox'] },
-    },
-    {
-      name: 'webkit',
-      testDir: './tests/ui',
-      use: { ...devices['Desktop Safari'] },
+      // SauceDemo (https://www.saucedemo.com): Chromium at 1280x720.
+      // The app uses data-test="..." attributes, so getByTestId() reads those.
+      name: 'saucedemo',
+      testDir: './tests/saucedemo',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 720 },
+        baseURL: env.sauceDemoUrl,
+        testIdAttribute: 'data-test',
+      },
     },
   ],
 });

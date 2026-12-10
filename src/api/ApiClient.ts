@@ -9,7 +9,8 @@
  *   - Optional runtime schema validation with zod (`schema`), which also
  *     gives the response body its TypeScript type
  *
- * Endpoint classes (UserApi, OrderApi, ...) use this client; tests should
+ * Endpoint classes (one per resource, e.g. src/api/endpoints/UserApi.ts)
+ * should wrap this client; tests should
  * normally talk to the endpoint classes, not to ApiClient directly.
  */
 import { expect, type APIRequestContext, type APIResponse } from '@playwright/test';
@@ -98,7 +99,8 @@ export class ApiClient {
    * API_TOKEN_FIELD) so this works for most token-based APIs unchanged.
    */
   async login(credentials: Credentials): Promise<string> {
-    const response = await this.post(env.apiLoginPath, credentials, {
+    const body = { [env.apiLoginUserField]: credentials.email, password: credentials.password };
+    const response = await this.post(env.apiLoginPath, body, {
       auth: false,
       expectedStatus: [200, 201],
       schema: z.record(z.string(), z.unknown()),

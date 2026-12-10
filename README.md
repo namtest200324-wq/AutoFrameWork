@@ -1,13 +1,12 @@
 # Playwright + TypeScript Automation Framework
 
-One repo for **UI** and **API** tests, sharing the same auth, fixtures and test data.
+UI test automation for **SauceDemo** (https://www.saucedemo.com), built on a reusable
+framework that also includes a typed API layer for apps that have one.
 
 - Playwright Test, TypeScript (strict), Node.js 20+
-- Page Object Model (`data-testid` first, no fixed waits)
+- Page Object Model (`data-test` ids first, no fixed waits)
 - Typed `ApiClient` with auto-auth, zod schema validation and 429/5xx backoff
-- Shared fixtures: `authenticatedPage`, `apiContext`, `testUser`, `cleanup`
 - dev / staging / prod via `.env` files
-- Chromium, Firefox, WebKit, plus a browser-less `api` project
 - Reports: Playwright HTML, JUnit XML, Allure
 - ESLint (type-aware) + Prettier, GitHub Actions CI
 
@@ -16,32 +15,38 @@ One repo for **UI** and **API** tests, sharing the same auth, fixtures and test 
 ## 1. Project structure
 
 ```
-playwright.config.ts        Projects, reporters, retries, failure artifacts
-.env.example                Every supported variable, documented
-eslint.config.mjs           Lint rules (no any, no waitForTimeout, ...)
-tsconfig.json               Strict TypeScript
+playwright.config.ts            Projects, reporters, retries, failure artifacts
+.env.example                    Every supported variable, documented
+eslint.config.mjs               Lint rules (no any, no waitForTimeout, ...)
+tsconfig.json                   Strict TypeScript
 .github/workflows/playwright.yml
 
 src/
-  config/env.ts             Loads .env files -> typed `env` object (only place reading process.env)
-  fixtures/base.fixture.ts  Custom fixtures; import `test`/`expect` from here
+  config/env.ts                 Loads .env files -> typed `env` object (only place reading process.env)
+  data/saucedemo.data.ts        SauceDemo test data: users, products, checkout info, messages
+  fixtures/
+    base.fixture.ts             Shared fixtures: apiContext, cleanup
+    saucedemo.fixture.ts        SauceDemo page objects + loggedInInventory precondition
   pages/
-    BasePage.ts             goto, click, fill, waitForVisible, getText, expectOnPage
-    LoginPage.ts
-    DashboardPage.ts
+    BasePage.ts                 goto, click, fill, waitForVisible, getText, expectOnPage
+    saucedemo/
+      SauceLoginPage.ts
+      InventoryPage.ts          Products, sorting, add/remove buttons
+      SauceCartPage.ts          Cart page + CartItemList (shared with checkout overview)
+      CheckoutPages.ts          CheckoutInfoPage, CheckoutOverviewPage, CheckoutCompletePage
+      HeaderComponent.ts        Cart link + badge
   api/
-    ApiClient.ts            GET/POST/PUT/PATCH/DELETE, auth, retry, schema checks
-    endpoints/UserApi.ts    /users  + zod schemas + payload types
-    endpoints/OrderApi.ts   /orders + zod schemas + payload types
+    ApiClient.ts                GET/POST/PUT/PATCH/DELETE, auth, retry, schema checks
   utils/
-    dataFactory.ts          Unique fake data: buildUser(), buildOrder(), ...
-    helpers.ts              backoff, uniqueId, CleanupStack, ...
+    dataFactory.ts              Unique fake data: uniqueEmail(), buildFullName(), ...
+    helpers.ts                  backoff, uniqueId, parseMoney, CleanupStack, ...
 
 tests/
-  ui/login.spec.ts          UI login, negative login, API + UI combined flow
-  ui/dashboard.spec.ts      Uses authenticatedPage
-  api/users.api.spec.ts     Full CRUD + negative cases
-  api/orders.api.spec.ts    beforeEach/afterEach setup + cleanup
+  saucedemo/
+    login.spec.ts               TC01 valid login, TC02 locked-out user
+    cart.spec.ts                TC03 add multiple items, verify cart, remove one
+    sorting.spec.ts             TC04 sort by price low to high
+    checkout.spec.ts            TC05 end-to-end checkout
 ```
 
 ---
@@ -49,17 +54,13 @@ tests/
 ## 2. Setup
 
 ```bash
-# 1. Install dependencies
-npm ci                      # or: npm install
-
-# 2. Install browsers (add --with-deps on Linux)
-npx playwright install chromium firefox webkit
-
-# 3. Create your env file and fill it in
-cp .env.example .env
+npm ci                                   # install dependencies
+npx playwright install chromium          # add --with-deps on Linux
 ```
 
-Optional: the Allure report needs **Java 8+** on your PATH. HTML and JUnit reports need nothing extra.
+The SauceDemo suite needs no `.env` file. To override settings, copy `.env.example` to `.env`.
+
+The Allure report needs **Java 8+** on your PATH. HTML and JUnit reports need nothing extra.
 
 ---
 
@@ -67,34 +68,22 @@ Optional: the Allure report needs **Java 8+** on your PATH. HTML and JUnit repor
 
 `src/config/env.ts` loads values in this order. The first value found wins:
 
-1. Real environment variables (CI secrets, `export X=...`)
+1. Real environment variables (CI variables, `export X=...`)
 2. `.env.<TEST_ENV>`, e.g. `.env.staging`
 3. `.env`
 
-| Variable                       | Required | Default                     | Purpose                                                                       |
-| ------------------------------ | -------- | --------------------------- | ----------------------------------------------------------------------------- |
-| `BASE_URL`                     | yes      | `http://localhost:3000`     | Web app root; `page.goto('/login')` is relative to it                         |
-| `API_URL`                      | yes      | `http://localhost:3000/api` | API root; endpoint paths are appended                                         |
-| `USER_EMAIL` / `USER_PASSWORD` | yes      | –                           | Existing account for `authenticatedPage` and API auth                         |
-| `API_LOGIN_PATH`               |          | `/auth/login`               | Login endpoint (relative to `API_URL`)                                        |
-| `API_TOKEN_FIELD`              |          | `token`                     | Where the token is in the login response; dot paths work (`data.accessToken`) |
-| `API_AUTH_SCHEME`              |          | `Bearer`                    | Sent as `Authorization: <scheme> <token>`                                     |
-| `TEST_ID_ATTRIBUTE`            |          | `data-testid`               | Attribute used by `getByTestId()`                                             |
-| `HEADLESS`                     |          | `true`                      | `false` shows the browser                                                     |
-| `EXPECT_TIMEOUT`               |          | `10000`                     | Default `expect()` timeout (ms)                                               |
-| `SLOW_TIMEOUT`                 |          | `30000`                     | Used only for known slow pages (see `DashboardPage`)                          |
-| `TEST_EMAIL_DOMAIN`            |          | `example.com`               | Domain for generated emails                                                   |
-
-One file per environment:
+| Variable                                                      | Default                     | Purpose                                                                       |
+| ------------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------- |
+| `SAUCE_DEMO_URL`                                              | `https://www.saucedemo.com` | SauceDemo base URL                                                            |
+| `HEADLESS`                                                    | `true`                      | `false` shows the browser                                                     |
+| `EXPECT_TIMEOUT`                                              | `10000`                     | Default `expect()` timeout (ms)                                               |
+| `SLOW_TIMEOUT`                                                | `30000`                     | For known slow pages only                                                     |
+| `BASE_URL`, `API_URL`, `USER_EMAIL`, `USER_PASSWORD`, `API_*` | –                           | For an app with an API, used by `ApiClient`/`apiContext` (see `.env.example`) |
 
 ```bash
-cp .env.example .env.dev
-cp .env.example .env.staging
-cp .env.example .env.prod
-
-npm run test:dev        # TEST_ENV=dev
-npm run test:staging    # TEST_ENV=staging
-npm run test:prod       # TEST_ENV=prod, smoke tests only
+npm run test:dev        # TEST_ENV=dev      -> reads .env.dev
+npm run test:staging    # TEST_ENV=staging  -> reads .env.staging
+npm run test:prod       # TEST_ENV=prod     -> smoke tests only
 ```
 
 `.env*` files are git-ignored except `.env.example`. Never commit credentials.
@@ -103,43 +92,37 @@ npm run test:prod       # TEST_ENV=prod, smoke tests only
 
 ## 4. Running tests
 
-| Command                                              | What it does                                   |
-| ---------------------------------------------------- | ---------------------------------------------- |
-| `npm test`                                           | Everything: API project + UI on all 3 browsers |
-| `npm run test:ui`                                    | UI tests on Chromium, Firefox, WebKit          |
-| `npm run test:api`                                   | API tests only (no browser started)            |
-| `npm run test:smoke`                                 | Tests tagged `@smoke`                          |
-| `npm run test:regression`                            | Tests tagged `@regression`                     |
-| `npm run test:headed`                                | Chromium, visible browser                      |
-| `npm run report`                                     | Open the last HTML report                      |
-| `npm run allure:generate` then `npm run allure:open` | Build and open the Allure report               |
-| `npm run lint` / `npm run lint:fix`                  | ESLint                                         |
-| `npm run format` / `npm run format:check`            | Prettier                                       |
-| `npm run typecheck`                                  | `tsc --noEmit`                                 |
-
-Useful ad-hoc runs:
+| Command                                              | What it does                         |
+| ---------------------------------------------------- | ------------------------------------ |
+| `npm test`                                           | Everything                           |
+| `npm run test:saucedemo`                             | SauceDemo suite (Chromium, 1280x720) |
+| `npm run test:smoke`                                 | Tests tagged `@smoke` (TC01, TC05)   |
+| `npm run test:regression`                            | Tests tagged `@regression`           |
+| `npm run test:ui`                                    | Tests tagged `@ui`                   |
+| `npm run test:headed`                                | Visible browser                      |
+| `npm run report`                                     | Open the last HTML report            |
+| `npm run allure:generate` then `npm run allure:open` | Build and open the Allure report     |
+| `npm run lint` / `npm run lint:fix`                  | ESLint                               |
+| `npm run format` / `npm run format:check`            | Prettier                             |
+| `npm run typecheck`                                  | `tsc --noEmit`                       |
 
 ```bash
-npx playwright test tests/ui/login.spec.ts          # one file
-npx playwright test -g "can log in"                 # by title
-npx playwright test --grep "@smoke" --grep-invert "@api"
-npx playwright test --project=firefox
-npx playwright test --debug                          # step through with the inspector
-npx playwright test --ui                             # Playwright's interactive UI mode
+npx playwright test tests/saucedemo/checkout.spec.ts   # one file
+npx playwright test -g "TC03"                         # by test case id
+npx playwright test --debug                            # step through with the inspector
+npx playwright test --ui                               # Playwright's interactive UI mode
 npx playwright show-trace test-results/<test>/trace.zip
 ```
 
-### Tags
+### Test cases
 
-Tags use Playwright's native `tag` option, so they show in reports and can be filtered:
-
-```ts
-test.describe('Login', { tag: '@ui' }, () => {
-  test('user can log in', { tag: ['@smoke', '@regression'] }, async ({ loginPage }) => { ... });
-});
-```
-
-Available tags are `@smoke`, `@regression`, `@ui` and `@api`.
+| ID   | Test                                               | File               | Tags                   |
+| ---- | -------------------------------------------------- | ------------------ | ---------------------- |
+| TC01 | Valid login                                        | `login.spec.ts`    | @ui @smoke @regression |
+| TC02 | Locked-out user shows error, error can be closed   | `login.spec.ts`    | @ui @regression        |
+| TC03 | Add 2 items, verify badge/buttons/cart, remove one | `cart.spec.ts`     | @ui @regression        |
+| TC04 | Sort by price low to high, exact order + ascending | `sorting.spec.ts`  | @ui @regression        |
+| TC05 | End-to-end checkout, totals, confirmation          | `checkout.spec.ts` | @ui @smoke @regression |
 
 ### Reports & artifacts
 
@@ -154,161 +137,127 @@ Available tags are `@smoke`, `@regression`, `@ui` and `@api`.
 
 ## 5. How the framework works
 
-### Fixtures (`src/fixtures/base.fixture.ts`)
+### Fixtures
 
-Always import from the fixture file, not from `@playwright/test`:
-
-```ts
-import { test, expect } from '../../src/fixtures/base.fixture';
-```
-
-| Fixture                      | Scope  | What you get                                                              |
-| ---------------------------- | ------ | ------------------------------------------------------------------------- |
-| `apiContext`                 | test   | `{ client, users, orders }`, already authenticated                        |
-| `testUser`                   | test   | A new user created via API, deleted after the test. Has `.password`       |
-| `cleanup`                    | test   | `cleanup.add(label, fn)`. Runs after the test, pass or fail, newest first |
-| `authenticatedPage`          | test   | The normal `page`, already logged in as `USER_EMAIL`                      |
-| `loginPage`, `dashboardPage` | test   | Page objects bound to `page`                                              |
-| `apiToken`                   | worker | API login done **once per worker** and reused by all its tests            |
-| `authStorageState`           | worker | UI login done **once per worker**, saved to `.auth/`                      |
-
-Fixtures are lazy. A test that never asks for `apiContext` never logs in to the API.
-
-**Example: API + UI in one test** (from `tests/ui/login.spec.ts`)
+SauceDemo specs import from the SauceDemo fixture file:
 
 ```ts
-test('user created via API can log in via UI', async ({ loginPage, page, testUser }) => {
-  await loginPage.goto();
-  await loginPage.login(testUser.email, testUser.password);
-  await new DashboardPage(page).expectLoggedInAs(testUser.name);
-}); // testUser is deleted automatically
+import { test, expect } from '../../src/fixtures/saucedemo.fixture';
 ```
 
-### Test data & cleanup
+| Fixture                                                                                                           | What you get                                                              |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `sauceLoginPage`, `inventoryPage`, `cartPage`, `checkoutInfoPage`, `checkoutOverviewPage`, `checkoutCompletePage` | Page objects bound to the test's page                                     |
+| `loggedInInventory`                                                                                               | Precondition: logged in as `standard_user`, on the Inventory page         |
+| `apiContext`                                                                                                      | `{ client }`, an authenticated `ApiClient` (from `base.fixture.ts`)       |
+| `cleanup`                                                                                                         | `cleanup.add(label, fn)`. Runs after the test, pass or fail, newest first |
 
-- `dataFactory.ts` generates unique data on every call, e.g. `qa-auto-<time><random>@example.com`. Parallel runs never collide, and leftovers are easy to find by the `qa-auto` prefix.
-- Register every resource **right after you create it**:
+```ts
+test('TC03 - ...', async ({ loggedInInventory: inventory, cartPage }) => {
+  await inventory.addToCart(products.backpack);
+  await inventory.header.openCart();
+  await cartPage.cartItems.expectExactly([products.backpack]);
+});
+```
 
-  ```ts
-  const order = await orders.create(buildOrder(owner.id));
-  cleanup.add(`order ${order.id}`, () => orders.deleteIfExists(order.id));
-  ```
+SauceDemo keeps its cart in the browser, and every test gets a fresh browser context,
+so tests are isolated and need no cleanup.
 
-- `deleteIfExists` treats 404 as success, so a test that already deleted the resource does not fail during cleanup.
+### Test data
+
+- **Fixed, published data** (demo users, products, expected messages) lives in `src/data/saucedemo.data.ts`. Tests never contain raw strings like `'standard_user'`.
+- **Unique generated data** (emails, names, zip codes) comes from `src/utils/dataFactory.ts`.
 
 ### Retries & stability
 
-| Layer        | Behaviour                                                                                                                                                 |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Test retries | 2 on CI, 1 locally (`playwright.config.ts`)                                                                                                               |
-| API          | `ApiClient` retries **only 429 and 5xx**, up to 3 times. Backoff is ~0.5s, 1s, 2s (or the server's `Retry-After`). 4xx is never retried                   |
-| UI           | No sleeps. Locators auto-wait and `expect()` auto-retries. Slow pages raise only their own timeout (`env.slowTimeout`, see `DashboardPage.waitForLoaded`) |
-| Parallelism  | `fullyParallel: true`. Tests must not depend on each other                                                                                                |
-| Evidence     | `screenshot: only-on-failure`, `video` and `trace: retain-on-failure`                                                                                     |
-
-### API response validation
-
-Each endpoint method asserts the **status code** and validates the **body with a zod schema**. The schema also gives the result its TypeScript type:
-
-```ts
-const user = await users.create(payload); // 201 checked + UserSchema validated
-user.email; // typed as string
-```
-
-If the API returns the wrong shape, the test fails with a readable diff, for example `✖ Invalid input: expected string, received undefined → at email`.
+| Layer        | Behaviour                                                                                               |
+| ------------ | ------------------------------------------------------------------------------------------------------- |
+| Test retries | 2 on CI, 1 locally                                                                                      |
+| UI           | No sleeps. Locators auto-wait and `expect()` auto-retries                                               |
+| API          | `ApiClient` retries **only 429 and 5xx**, up to 3 times, with exponential backoff. 4xx is never retried |
+| Parallelism  | `fullyParallel: true`. Tests must not depend on each other                                              |
+| Evidence     | `screenshot: only-on-failure`, `video` and `trace: retain-on-failure`                                   |
 
 ---
 
 ## 6. How to add a new page
 
-1. Create `src/pages/SettingsPage.ts`:
+1. Create `src/pages/saucedemo/ProductDetailsPage.ts`:
 
    ```ts
    import { expect, type Locator } from '@playwright/test';
-   import { BasePage } from './BasePage';
+   import { BasePage } from '../BasePage';
+   import { HeaderComponent } from './HeaderComponent';
 
-   export class SettingsPage extends BasePage {
-     protected readonly path = '/settings'; // relative to BASE_URL
+   export class ProductDetailsPage extends BasePage {
+     protected readonly path = '/inventory-item.html';
 
      static readonly ids = {
-       root: 'settings',
-       displayName: 'settings-display-name',
-       save: 'settings-save',
-       toast: 'toast-success',
+       name: 'inventory-item-name',
+       price: 'inventory-item-price',
+       back: 'back-to-products',
      } as const;
 
-     get displayNameInput(): Locator {
-       return this.page.getByTestId(SettingsPage.ids.displayName);
+     readonly header = new HeaderComponent(this.page);
+
+     get name(): Locator {
+       return this.page.getByTestId(ProductDetailsPage.ids.name);
      }
 
      async waitForLoaded(): Promise<void> {
-       await this.waitForVisible(SettingsPage.ids.root);
+       await expect(this.name).toBeVisible();
      }
 
-     async changeDisplayName(name: string): Promise<void> {
-       await this.fill(this.displayNameInput, name);
-       await this.click(SettingsPage.ids.save);
-       await expect(this.page.getByTestId(SettingsPage.ids.toast)).toBeVisible();
+     async backToProducts(): Promise<void> {
+       await this.click(ProductDetailsPage.ids.back);
      }
    }
    ```
 
-2. Optional: expose it as a fixture in `base.fixture.ts`:
+2. Add a fixture in `saucedemo.fixture.ts`. Add `productDetailsPage: ProductDetailsPage;` to the interface, then:
 
    ```ts
-   settingsPage: async ({ page }, use) => { await use(new SettingsPage(page)); },
+   productDetailsPage: async ({ page }, use) => { await use(new ProductDetailsPage(page)); },
    ```
 
-   Also add `settingsPage: SettingsPage;` to the `TestFixtures` interface.
-
-3. Use it in a spec under `tests/ui/`.
+3. Use it in a spec under `tests/saucedemo/`.
 
 **Page rules:**
 
-- Find elements by `getByTestId` first, then `getByRole` or `getByLabel`.
+- Find elements by `getByTestId` first (it reads `data-test` in the SauceDemo project), then `getByRole` or `getByLabel`.
 - Never use XPath or long CSS chains.
 - Keep URLs, credentials and test data out of page classes.
 - Never call `waitForTimeout`. ESLint fails the build if you do.
 
 ---
 
-## 7. How to add a new API endpoint
+## 7. How to add an API endpoint
+
+When an app under test has an API, wrap each resource in an endpoint class:
 
 1. Create `src/api/endpoints/ProductApi.ts`:
 
    ```ts
    import { z } from 'zod';
    import type { ApiClient } from '../ApiClient';
-   import { IdSchema, type Id } from './UserApi';
 
    export const ProductSchema = z.object({
-     id: IdSchema,
+     id: z.number(),
      name: z.string().min(1),
      price: z.number().nonnegative(),
    });
    export type Product = z.infer<typeof ProductSchema>;
 
-   export interface CreateProductPayload {
-     name: string;
-     price: number;
-   }
-
    export class ProductApi {
      static readonly basePath = '/products';
      constructor(private readonly client: ApiClient) {}
 
-     async create(payload: CreateProductPayload): Promise<Product> {
-       const res = await this.client.post(ProductApi.basePath, payload, {
-         expectedStatus: 201,
-         schema: ProductSchema,
+     async getById(id: number): Promise<Product> {
+       const res = await this.client.get(`${ProductApi.basePath}/${id}`, {
+         expectedStatus: 200, // status check
+         schema: ProductSchema, // shape check + TypeScript type
        });
        return res.body;
-     }
-
-     async deleteIfExists(id: Id): Promise<void> {
-       await this.client.delete(`${ProductApi.basePath}/${String(id)}`, {
-         expectedStatus: [200, 204, 404],
-       });
      }
    }
    ```
@@ -318,58 +267,34 @@ If the API returns the wrong shape, the test fails with a readable diff, for exa
    ```ts
    export interface ApiContext {
      client: ApiClient;
-     users: UserApi;
-     orders: OrderApi;
      products: ProductApi;
    }
    // in the apiContext fixture:
-   await use({
-     client,
-     users: new UserApi(client),
-     orders: new OrderApi(client),
-     products: new ProductApi(client),
-   });
+   await use({ client, products: new ProductApi(client) });
    ```
 
-3. Add a `buildProduct()` builder in `dataFactory.ts`.
-4. Write `tests/api/products.api.spec.ts`, and register cleanup for everything you create.
-
-For a one-off call with no endpoint class, use `apiContext.client` directly. Without a `schema` the body is typed `unknown`, so you must check it before use.
+3. Set `API_URL`, `USER_EMAIL`, `USER_PASSWORD` and the `API_*` login settings in `.env`.
+4. Write `tests/<app>/products.api.spec.ts`. Register cleanup for everything you create.
 
 ---
 
 ## 8. CI (GitHub Actions)
 
-`.github/workflows/playwright.yml` runs on push and PR to `main`/`master`, and manually with an environment and tag filter. It runs `npm ci`, lint, typecheck, browser install and `playwright test`.
+`.github/workflows/playwright.yml` runs on push and PR to `main`/`master`, and manually with an
+environment and optional tag filter (e.g. `@smoke`). It runs `npm ci`, lint, typecheck,
+installs Chromium and runs `playwright test`. No secrets are needed for SauceDemo.
 
 - **Always uploaded:** HTML report, JUnit XML, Allure results.
 - **Uploaded on failure:** `test-results/` (screenshots, videos, traces).
 
-To configure it, go to repo **Settings → Environments** and create `dev`, `staging` and `prod`. In each one add:
-
-- Variables: `BASE_URL`, `API_URL`
-- Secrets: `USER_EMAIL`, `USER_PASSWORD`
-
 ---
 
-## 9. First things to change for your app
+## 9. Troubleshooting
 
-1. **`.env`**: set `BASE_URL`, `API_URL` and a real test account.
-2. **API auth contract**: set `API_LOGIN_PATH`, `API_TOKEN_FIELD` and `API_AUTH_SCHEME` in `.env`. If your API uses cookies instead of tokens, change `ApiClient.login()`.
-3. **Page objects**: update `path` and the `ids` maps in `LoginPage.ts` and `DashboardPage.ts`. Ask your developers to add `data-testid` attributes. If the app already uses another attribute, set `TEST_ID_ATTRIBUTE`.
-4. **Schemas & paths**: adjust `UserSchema`, `OrderSchema` and `basePath` in the endpoint classes. If list endpoints are paginated (e.g. `{ data: [...] }`), update `UserListSchema` and `OrderListSchema`.
-5. **Login success signal**: `authStorageState` waits for `DashboardPage.waitForLoaded()`. Point it at whatever your app shows after login.
-6. Run `npm run test:smoke` and fix selectors until it is green, then expand.
-
----
-
-## 10. Troubleshooting
-
-| Symptom                                    | Fix                                                                                         |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `USER_EMAIL and USER_PASSWORD must be set` | Create `.env` from `.env.example`                                                           |
-| `Login response has no string at "token"`  | Set `API_TOKEN_FIELD` to the real token path                                                |
-| `response does not match schema`           | The API shape differs from the zod schema. Update the schema (or report a bug)              |
-| Element not found on a test id             | Check `TEST_ID_ATTRIBUTE` and the `ids` map in the page class                               |
-| `allure: command not found` / Java error   | Install Java 8+, or use the HTML report                                                     |
-| A test only fails in parallel              | It shares data with another test. Use `dataFactory` and `testUser` instead of fixed records |
+| Symptom                                    | Fix                                                                                                          |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Element not found on a test id             | Check the id in the page's `ids` map. SauceDemo uses `data-test` (set per project in `playwright.config.ts`) |
+| `USER_EMAIL and USER_PASSWORD must be set` | Only for `apiContext`: fill them in `.env`                                                                   |
+| `response does not match schema`           | The API shape differs from the zod schema. Update the schema (or report a bug)                               |
+| `allure: command not found` / Java error   | Install Java 8+, or use the HTML report                                                                      |
+| A test only fails in parallel              | It depends on shared state. Make each test set up its own data                                               |

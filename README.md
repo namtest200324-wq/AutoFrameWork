@@ -111,7 +111,9 @@ npm run test:prod       # TEST_ENV=prod     -> smoke tests only
 | `npm test`                                           | Everything                                              |
 | `npm run test:saucedemo`                             | SauceDemo suite (Chromium, 1280x720)                    |
 | `npm run test:api`                                   | Restful Booker API suite (no browser)                   |
-| `npm run test:smoke`                                 | Tests tagged `@smoke` (TC01, TC05)                      |
+| `npm run test:api:smoke`                             | API smoke tests only (API01, API02, API04)              |
+| `npm run test:api:lifecycle`                         | Chained booking lifecycle (API02, API04–API08)          |
+| `npm run test:smoke`                                 | Tests tagged `@smoke` (TC01, TC05, API01, API02, API04) |
 | `npm run test:regression`                            | Tests tagged `@regression`                              |
 | `npm run test:ui`                                    | Tests tagged `@ui`                                      |
 | `npm run test:headed`                                | Visible browser                                         |

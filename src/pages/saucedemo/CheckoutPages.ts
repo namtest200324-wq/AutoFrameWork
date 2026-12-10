@@ -25,18 +25,38 @@ export class CheckoutInfoPage extends BasePage {
 
   readonly header = new HeaderComponent(this.page);
 
+  get error(): Locator {
+    return this.page.getByTestId(CheckoutInfoPage.ids.error);
+  }
+
   async waitForLoaded(): Promise<void> {
     await this.waitForVisible(CheckoutInfoPage.ids.firstName);
   }
 
-  async fillInfo(info: CheckoutInfo): Promise<void> {
-    await this.fill(CheckoutInfoPage.ids.firstName, info.firstName);
-    await this.fill(CheckoutInfoPage.ids.lastName, info.lastName);
-    await this.fill(CheckoutInfoPage.ids.postalCode, info.postalCode);
+  /** Fills the given fields. A field left out stays blank. */
+  async fillInfo(info: Partial<CheckoutInfo>): Promise<void> {
+    if (info.firstName !== undefined) {
+      await this.fill(CheckoutInfoPage.ids.firstName, info.firstName);
+    }
+    if (info.lastName !== undefined) {
+      await this.fill(CheckoutInfoPage.ids.lastName, info.lastName);
+    }
+    if (info.postalCode !== undefined) {
+      await this.fill(CheckoutInfoPage.ids.postalCode, info.postalCode);
+    }
   }
 
   async continue(): Promise<void> {
     await this.click(CheckoutInfoPage.ids.continue);
+  }
+
+  async cancel(): Promise<void> {
+    await this.click(CheckoutInfoPage.ids.cancel);
+  }
+
+  async expectError(text: string): Promise<void> {
+    await expect(this.error).toBeVisible();
+    await expect(this.error).toHaveText(text);
   }
 }
 

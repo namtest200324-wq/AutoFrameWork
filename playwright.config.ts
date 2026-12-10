@@ -2,7 +2,8 @@
  * Playwright configuration. All values come from src/config/env.ts.
  *
  * Projects (one per application under test):
- *   saucedemo   tests/saucedemo: SauceDemo suite, Chromium 1280x720
+ *   saucedemo        tests/saucedemo: SauceDemo UI suite, Chromium 1280x720
+ *   restful-booker   tests/restfulbooker: Restful Booker API suite (no browser)
  *
  * Run one project:   npx playwright test --project=saucedemo
  * Run by tag:        npx playwright test --grep @smoke
@@ -55,6 +56,8 @@ export default defineConfig({
   use: {
     baseURL: env.baseUrl,
     headless: env.headless,
+    // SLOW_MO=500 waits 500ms before each click/fill/navigation. Debugging aid only.
+    launchOptions: { slowMo: env.slowMo },
     testIdAttribute: env.testIdAttribute,
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
@@ -77,6 +80,12 @@ export default defineConfig({
         baseURL: env.sauceDemoUrl,
         testIdAttribute: 'data-test',
       },
+    },
+    {
+      // Restful Booker API (https://restful-booker.herokuapp.com). No browser is started:
+      // the tests only use API fixtures.
+      name: 'restful-booker',
+      testDir: './tests/restfulbooker',
     },
   ],
 });

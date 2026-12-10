@@ -72,7 +72,15 @@ export class SauceCartPage extends BasePage {
     await this.click(this.removeButton(product));
   }
 
+  get continueShoppingButton(): Locator {
+    return this.page.getByTestId(SauceCartPage.ids.continueShopping);
+  }
+
   async checkout(): Promise<void> {
     await this.click(SauceCartPage.ids.checkout);
+  }
+
+  async continueShopping(): Promise<void> {
+    await this.click(this.continueShoppingButton);
   }
 }

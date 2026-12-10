@@ -1,7 +1,7 @@
 # Playwright + TypeScript Automation Framework
 
-UI test automation for **SauceDemo** (https://www.saucedemo.com), built on a reusable
-framework that also includes a typed API layer for apps that have one.
+UI tests for **SauceDemo** (https://www.saucedemo.com) and API tests for **Restful Booker**
+(https://restful-booker.herokuapp.com), in one reusable framework.
 
 - Playwright Test, TypeScript (strict), Node.js 20+
 - Page Object Model (`data-test` ids first, no fixed waits)
@@ -24,9 +24,11 @@ tsconfig.json                   Strict TypeScript
 src/
   config/env.ts                 Loads .env files -> typed `env` object (only place reading process.env)
   data/saucedemo.data.ts        SauceDemo test data: users, products, checkout info, messages
+  data/restfulbooker.data.ts    Restful Booker test data: credentials, booking bodies, expected texts
   fixtures/
     base.fixture.ts             Shared fixtures: apiContext, cleanup
     saucedemo.fixture.ts        SauceDemo page objects + loggedInInventory precondition
+    restfulbooker.fixture.ts    Restful Booker: bookerToken (once per worker), booker, publicBooker
   pages/
     BasePage.ts                 goto, click, fill, waitForVisible, getText, expectOnPage
     saucedemo/
@@ -36,17 +38,26 @@ src/
       CheckoutPages.ts          CheckoutInfoPage, CheckoutOverviewPage, CheckoutCompletePage
       HeaderComponent.ts        Cart link + badge
   api/
-    ApiClient.ts                GET/POST/PUT/PATCH/DELETE, auth, retry, schema checks
+    ApiClient.ts                GET/POST/PUT/PATCH/DELETE, auth (bearer or cookie), retry, schema checks, timing
+    endpoints/restfulbooker/
+      AuthApi.ts                POST /auth
+      BookingApi.ts             /ping and /booking CRUD + zod schemas
   utils/
     dataFactory.ts              Unique fake data: uniqueEmail(), buildFullName(), ...
     helpers.ts                  backoff, uniqueId, parseMoney, CleanupStack, ...
 
 tests/
   saucedemo/
-    login.spec.ts               TC01 valid login, TC02 locked-out user
-    cart.spec.ts                TC03 add multiple items, verify cart, remove one
+    login.spec.ts               TC01 valid login, TC02 locked-out, TC07 wrong password, TC08 empty fields
+    cart.spec.ts                TC03 add items + remove one, TC09 remove all items
     sorting.spec.ts             TC04 sort by price low to high
-    checkout.spec.ts            TC05 end-to-end checkout
+    checkout.spec.ts            TC05 end-to-end checkout, TC06 missing first name
+    navigation.spec.ts          TC10 cancel checkout, logout, direct URL blocked
+  restfulbooker/
+    ping.api.spec.ts            API01 health check
+    auth.api.spec.ts            API03 invalid credentials
+    booking-lifecycle.api.spec.ts  API02, API04-API08 chained: token -> create -> get -> PUT -> PATCH -> DELETE
+    booking-negative.api.spec.ts   API09 update without auth (403), API10 unknown id (404)
 ```
 
 ---
@@ -72,13 +83,16 @@ The Allure report needs **Java 8+** on your PATH. HTML and JUnit reports need no
 2. `.env.<TEST_ENV>`, e.g. `.env.staging`
 3. `.env`
 
-| Variable                                                      | Default                     | Purpose                                                                       |
-| ------------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------- |
-| `SAUCE_DEMO_URL`                                              | `https://www.saucedemo.com` | SauceDemo base URL                                                            |
-| `HEADLESS`                                                    | `true`                      | `false` shows the browser                                                     |
-| `EXPECT_TIMEOUT`                                              | `10000`                     | Default `expect()` timeout (ms)                                               |
-| `SLOW_TIMEOUT`                                                | `30000`                     | For known slow pages only                                                     |
-| `BASE_URL`, `API_URL`, `USER_EMAIL`, `USER_PASSWORD`, `API_*` | –                           | For an app with an API, used by `ApiClient`/`apiContext` (see `.env.example`) |
+| Variable                                                      | Default                                | Purpose                                                                                  |
+| ------------------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `SAUCE_DEMO_URL`                                              | `https://www.saucedemo.com`            | SauceDemo base URL                                                                       |
+| `RESTFUL_BOOKER_URL`                                          | `https://restful-booker.herokuapp.com` | Restful Booker base URL                                                                  |
+| `BOOKER_USERNAME` / `BOOKER_PASSWORD`                         | `admin` / `password123`                | Restful Booker auth (public demo account)                                                |
+| `HEADLESS`                                                    | `true`                                 | `false` shows the browser                                                                |
+| `SLOW_MO`                                                     | `0`                                    | Delay in ms before every browser action, to watch tests run (e.g. `500`). Keep `0` in CI |
+| `EXPECT_TIMEOUT`                                              | `10000`                                | Default `expect()` timeout (ms)                                                          |
+| `SLOW_TIMEOUT`                                                | `30000`                                | For known slow pages only                                                                |
+| `BASE_URL`, `API_URL`, `USER_EMAIL`, `USER_PASSWORD`, `API_*` | –                                      | For an app with an API, used by `ApiClient`/`apiContext` (see `.env.example`)            |
 
 ```bash
 npm run test:dev        # TEST_ENV=dev      -> reads .env.dev
@@ -92,19 +106,21 @@ npm run test:prod       # TEST_ENV=prod     -> smoke tests only
 
 ## 4. Running tests
 
-| Command                                              | What it does                         |
-| ---------------------------------------------------- | ------------------------------------ |
-| `npm test`                                           | Everything                           |
-| `npm run test:saucedemo`                             | SauceDemo suite (Chromium, 1280x720) |
-| `npm run test:smoke`                                 | Tests tagged `@smoke` (TC01, TC05)   |
-| `npm run test:regression`                            | Tests tagged `@regression`           |
-| `npm run test:ui`                                    | Tests tagged `@ui`                   |
-| `npm run test:headed`                                | Visible browser                      |
-| `npm run report`                                     | Open the last HTML report            |
-| `npm run allure:generate` then `npm run allure:open` | Build and open the Allure report     |
-| `npm run lint` / `npm run lint:fix`                  | ESLint                               |
-| `npm run format` / `npm run format:check`            | Prettier                             |
-| `npm run typecheck`                                  | `tsc --noEmit`                       |
+| Command                                              | What it does                                            |
+| ---------------------------------------------------- | ------------------------------------------------------- |
+| `npm test`                                           | Everything                                              |
+| `npm run test:saucedemo`                             | SauceDemo suite (Chromium, 1280x720)                    |
+| `npm run test:api`                                   | Restful Booker API suite (no browser)                   |
+| `npm run test:smoke`                                 | Tests tagged `@smoke` (TC01, TC05)                      |
+| `npm run test:regression`                            | Tests tagged `@regression`                              |
+| `npm run test:ui`                                    | Tests tagged `@ui`                                      |
+| `npm run test:headed`                                | Visible browser                                         |
+| `npm run test:demo`                                  | Visible browser, 500 ms slow motion, one test at a time |
+| `npm run report`                                     | Open the last HTML report                               |
+| `npm run allure:generate` then `npm run allure:open` | Build and open the Allure report                        |
+| `npm run lint` / `npm run lint:fix`                  | ESLint                                                  |
+| `npm run format` / `npm run format:check`            | Prettier                                                |
+| `npm run typecheck`                                  | `tsc --noEmit`                                          |
 
 ```bash
 npx playwright test tests/saucedemo/checkout.spec.ts   # one file
@@ -116,13 +132,54 @@ npx playwright show-trace test-results/<test>/trace.zip
 
 ### Test cases
 
-| ID   | Test                                               | File               | Tags                   |
-| ---- | -------------------------------------------------- | ------------------ | ---------------------- |
-| TC01 | Valid login                                        | `login.spec.ts`    | @ui @smoke @regression |
-| TC02 | Locked-out user shows error, error can be closed   | `login.spec.ts`    | @ui @regression        |
-| TC03 | Add 2 items, verify badge/buttons/cart, remove one | `cart.spec.ts`     | @ui @regression        |
-| TC04 | Sort by price low to high, exact order + ascending | `sorting.spec.ts`  | @ui @regression        |
-| TC05 | End-to-end checkout, totals, confirmation          | `checkout.spec.ts` | @ui @smoke @regression |
+| ID   | Test                                                                     | File                 | Tags                   |
+| ---- | ------------------------------------------------------------------------ | -------------------- | ---------------------- |
+| TC01 | Valid login                                                              | `login.spec.ts`      | @ui @smoke @regression |
+| TC02 | Locked-out user shows error, error can be closed                         | `login.spec.ts`      | @ui @regression        |
+| TC03 | Add 2 items, verify badge/buttons/cart, remove one                       | `cart.spec.ts`       | @ui @regression        |
+| TC04 | Sort by price low to high, exact order + ascending                       | `sorting.spec.ts`    | @ui @regression        |
+| TC05 | End-to-end checkout, totals, confirmation                                | `checkout.spec.ts`   | @ui @smoke @regression |
+| TC06 | Checkout with missing first name shows validation error                  | `checkout.spec.ts`   | @ui @regression        |
+| TC07 | Wrong password: error, stays on login, username kept                     | `login.spec.ts`      | @ui @regression        |
+| TC07 | Password field cleared after failed login (**known issue**, `test.fail`) | `login.spec.ts`      | @ui @regression        |
+| TC08 | Empty username, then empty password: required errors                     | `login.spec.ts`      | @ui @regression        |
+| TC09 | Remove all items from cart, empty cart, Continue Shopping                | `cart.spec.ts`       | @ui @regression        |
+| TC10 | Cancel checkout, logout, direct URL to inventory blocked                 | `navigation.spec.ts` | @ui @regression        |
+| TC10 | Cart cleared after logout (**known issue**, `test.fail`)                 | `navigation.spec.ts` | @ui @regression        |
+
+**Known issues.** Two expectations from the written test cases do not match SauceDemo's
+real behaviour. Each is its own test marked with `test.fail()` and a "known issue"
+annotation. It passes while the site behaves as it does today, and Playwright flags it
+if the behaviour changes:
+
+- TC07: after a failed login the password field is **not** cleared.
+- TC10: logout does **not** clear the cart (it is kept in localStorage).
+
+TC07's error text is checked without the trailing full stop in the test case, because
+the site shows it without one.
+
+### API test cases (Restful Booker)
+
+| ID    | Test                                                        | File                            | Tags                    |
+| ----- | ----------------------------------------------------------- | ------------------------------- | ----------------------- |
+| API01 | `GET /ping`: 201, text "Created", < 3000 ms                 | `ping.api.spec.ts`              | @api @smoke @regression |
+| API02 | `POST /auth` valid: token (length > 10), saved for API06-08 | `booking-lifecycle.api.spec.ts` | @api @smoke @regression |
+| API03 | `POST /auth` invalid: 200 + "Bad credentials", no token     | `auth.api.spec.ts`              | @api @regression        |
+| API04 | `POST /booking`: bookingid > 0, every field echoed back     | `booking-lifecycle.api.spec.ts` | @api @smoke @regression |
+| API05 | `GET /booking/{id}`: fields, dates, JSON content type       | `booking-lifecycle.api.spec.ts` | @api @regression        |
+| API06 | `PUT` with token cookie: full update                        | `booking-lifecycle.api.spec.ts` | @api @regression        |
+| API07 | `PATCH` with token cookie: changed + preserved fields       | `booking-lifecycle.api.spec.ts` | @api @regression        |
+| API08 | `DELETE`: 201 "Created", then `GET` 404 "Not Found"         | `booking-lifecycle.api.spec.ts` | @api @regression        |
+| API09 | `PUT` without auth: 403, booking unchanged                  | `booking-negative.api.spec.ts`  | @api @regression        |
+| API10 | `GET /booking/999999`: 404 "Not Found", not a booking       | `booking-negative.api.spec.ts`  | @api @regression        |
+
+**Chained tests.** API02 and API04-API08 run in order (`mode: 'serial'`) and share the
+token and booking id, as the test cases describe. If one fails, the rest of the chain is
+skipped, and a retry reruns the chain from API02. `afterAll` deletes the booking if the
+chain stopped early. All other API tests are independent and run in parallel.
+
+**Shared public API.** Restful Booker is used by many people. Every booking a test
+creates is deleted afterwards, so the suite leaves nothing behind.
 
 ### Reports & artifacts
 

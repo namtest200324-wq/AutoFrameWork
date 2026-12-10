@@ -29,6 +29,8 @@ const DEMO_PASSWORD = 'secret_sauce';
 export const users = {
   standard: { username: 'standard_user', password: DEMO_PASSWORD },
   lockedOut: { username: 'locked_out_user', password: DEMO_PASSWORD },
+  /** Real username, wrong password (TC07). */
+  wrongPassword: { username: 'standard_user', password: 'wrong_password123' },
 } as const satisfies Record<string, SauceUser>;
 
 export const products = {
@@ -69,6 +71,13 @@ export const priceLowToHighOrder: readonly SauceProduct[] = [
 
 export const messages = {
   lockedOut: 'Epic sadface: Sorry, this user has been locked out.',
+  // The site shows this WITHOUT a trailing full stop (TC07 spec has one: typo).
+  wrongCredentials: 'Epic sadface: Username and password do not match any user in this service',
+  usernameRequired: 'Epic sadface: Username is required',
+  passwordRequired: 'Epic sadface: Password is required',
+  inventoryRequiresLogin:
+    "Epic sadface: You can only access '/inventory.html' when you are logged in.",
+  firstNameRequired: 'Error: First Name is required',
   orderCompleteHeader: 'Thank you for your order!',
   orderCompleteText: 'Your order has been dispatched',
   paymentInfo: 'SauceCard #31337',

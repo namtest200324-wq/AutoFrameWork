@@ -68,4 +68,33 @@ test.describe('SauceDemo - Checkout', { tag: '@ui' }, () => {
       });
     },
   );
+
+  test(
+    'TC06 - Checkout with missing first name shows validation error',
+    { tag: '@regression' },
+    async ({ loggedInInventory: inventory, cartPage, checkoutInfoPage, page }) => {
+      await test.step('add Backpack and go to checkout', async () => {
+        await inventory.addToCart(products.backpack);
+        await inventory.header.openCart();
+        await cartPage.waitForLoaded();
+        await cartPage.checkout();
+        await checkoutInfoPage.expectOnPage();
+      });
+
+      await test.step('continue with first name blank', async () => {
+        await checkoutInfoPage.fillInfo({
+          lastName: checkoutInfo.lastName,
+          postalCode: checkoutInfo.postalCode,
+        });
+        await checkoutInfoPage.continue();
+      });
+
+      await test.step('validation error, still on step one, badge still 1', async () => {
+        await checkoutInfoPage.expectError(messages.firstNameRequired);
+        await checkoutInfoPage.expectOnPage();
+        await expect(page).not.toHaveURL(/checkout-step-two\.html/);
+        await checkoutInfoPage.header.expectCartCount(1);
+      });
+    },
+  );
 });

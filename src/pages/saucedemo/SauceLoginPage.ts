@@ -44,6 +44,20 @@ export class SauceLoginPage extends BasePage {
   async login(user: SauceUser): Promise<void> {
     await this.fill(this.usernameInput, user.username);
     await this.fill(this.passwordInput, user.password);
+    await this.submit();
+  }
+
+  /**
+   * Fills only the given fields (others are left as they are) and clicks
+   * Login. Use for validation tests, e.g. submitLogin({}) for an empty form.
+   */
+  async submitLogin(fields: Partial<SauceUser>): Promise<void> {
+    if (fields.username !== undefined) await this.fill(this.usernameInput, fields.username);
+    if (fields.password !== undefined) await this.fill(this.passwordInput, fields.password);
+    await this.submit();
+  }
+
+  async submit(): Promise<void> {
     await this.click(this.loginButton);
   }
 
